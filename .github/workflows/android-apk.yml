@@ -34,7 +34,10 @@ jobs:
       - name: Add Capacitor Android platform & sync
         working-directory: client
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          # Pin Capacitor v6: it builds reliably with Java 17.
+          # (Latest Capacitor v8+ requires Java 21, which broke the
+          # unpinned install with this workflow's Java 17 setup.)
+          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -42,7 +45,9 @@ jobs:
 
       - name: Build Debug APK
         working-directory: client/android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
