@@ -1,0 +1,63 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - arena/646e9c46-maxpopchat
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install client dependencies & build web app
+        working-directory: client
+        env:
+          # Bake the live backend URL into the APK. Priority: manual
+          # workflow_dispatch input > repo variable API_BASE > the live
+          # Render URL below. Override by setting the API_BASE repository
+          # variable (Settings → Secrets and variables → Actions → Variables)
+          # if the backend ever moves to a different URL.
+          VITE_API_BASE: ${{ inputs.api_base || vars.API_BASE || 'https://maxpopchat.onrender.com' }}
+        run: |
+          npm install
+          npm run build
+
+      - name: Add Capacitor Android platform & sync
+        working-directory: client
+        run: |
+          # Pin Capacitor v6: it builds reliably with Java 17.
+          # (Latest Capacitor v8+ requires Java 21, which broke the
+          # unpinned install with this workflow's Java 17 setup.)
+          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maxpopchat-debug-apk
+          path: client/android/app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,9 @@
+{
+  "appId": "com.maxpopchat.app",
+  "appName": "MaxPopChat",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
