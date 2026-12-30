@@ -28,11 +28,12 @@ jobs:
       - name: Install client dependencies & build web app
         working-directory: client
         env:
-          # Empty = same-origin (web). Set repo variable API_BASE (Settings →
-          # Secrets and variables → Actions → Variables) to your Render URL,
-          # or pass it here via workflow_dispatch, so the APK talks to the
-          # live backend.
-          VITE_API_BASE: ${{ inputs.api_base || vars.API_BASE }}
+          # Bake the live backend URL into the APK. Priority: manual
+          # workflow_dispatch input > repo variable API_BASE > the live
+          # Render URL below. Override by setting the API_BASE repository
+          # variable (Settings → Secrets and variables → Actions → Variables)
+          # if the backend ever moves to a different URL.
+          VITE_API_BASE: ${{ inputs.api_base || vars.API_BASE || 'https://maxpopchat.onrender.com' }}
         run: |
           npm install
           npm run build
