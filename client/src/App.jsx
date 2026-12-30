@@ -36,7 +36,7 @@ import {
   BatteryFull,
   X,
 } from 'lucide-react';
-import { api, formatClock, formatRelativeTime, getToken, setToken } from './api.js';
+import { api, API_BASE, formatClock, formatRelativeTime, getToken, setToken } from './api.js';
 import { decryptPayloadForSender, encryptPayload, ensureIdentity, isE2eeText } from './crypto.js';
 
 const FILTERS = [
