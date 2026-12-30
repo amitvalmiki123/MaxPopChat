@@ -1,0 +1,17 @@
+# Render Blueprint — one-click deploy.
+# Render.com → New → Blueprint → connect this repo → Apply.
+# Creates a single free Web Service that serves the built React app,
+# the REST API and Socket.IO from one Node process (server/index.mjs).
+services:
+  - type: web
+    name: maxpopchat
+    env: node
+    plan: free
+    buildCommand: npm install --prefix server && npm install --prefix client && npm run build --prefix client
+    startCommand: npm start --prefix server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: SESSION_SECRET
+        generateValue: true

@@ -450,7 +450,7 @@ export default function App() {
     if (!user) return;
     refreshAll();
 
-    const socket = io('/', {
+    const socket = io(API_BASE || '/', {
       auth: { token: getToken() },
       transports: ['websocket', 'polling'],
     });

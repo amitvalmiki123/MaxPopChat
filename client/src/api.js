@@ -1,5 +1,9 @@
 const TOKEN_KEY = 'maxpopchat_token';
 
+// Backend base URL. Empty = same origin (web deployment & local dev proxy).
+// Set at build time (VITE_API_BASE) for the Capacitor APK so the bundled572htmlb app talks to the live server, e.g. https://maxpopchat.onrender.com
+export const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
+
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -17,7 +21,7 @@ export async function api(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API_BASE}/api${path}`, {
     ...options,
     headers,
   });

@@ -27,24 +27,39 @@ npm run dev --prefix client
 Production: `npm run build --prefix client` — the Express server serves `client/dist`
 with an SPA fallback, so a single process serves UI + API + Socket.IO.
 
-## Deploy live URL (Render — free)
-`server/index.mjs` already serves the built React app, so deploy **one Web Service**:
+## Deploy live URL (Render — free, one-click Blueprint)
+`server/index.mjs` serves the built React app + API + Socket.IO from one process,
+so a single Web Service is enough. The repo ships a Render Blueprint (`render.yaml`):
 
-- **Build Command:**
-  ```
-  npm install --prefix server && npm install --prefix client && npm run build --prefix client
-  ```
-- **Start Command:**
-  ```
-  npm start --prefix server
-  ```
-- **Environment variable:** `SESSION_SECRET` = a long random string (never commit it).
+1. Go to **https://dashboard.render.com** → sign up / log in (free).
+2. **New → Blueprint** → connect the GitHub repo `amitvalmiki123/MaxPopChat`.
+3. Render reads `render.yaml` automatically → click **Apply**. It creates the
+   `maxpopchat` web service (free plan, Node 22, auto-generated `SESSION_SECRET`),
+   builds it, and deploys. First deploy takes a few minutes.
+4. Your live URL looks like **`https://maxpopchat.onrender.com`** (or similar).
+   Open it on your phone → **Add to Home Screen** for an app-like experience.
 
-After deploy you get `https://<your-service>.onrender.com` — open it on mobile and
-use browser **"Add to Home Screen"** for an app-like experience.
+Manual alternative (Web Service instead of Blueprint):
+**Build Command:** `npm install --prefix server && npm install --prefix client && npm run build --prefix client`
+**Start Command:** `npm start --prefix server` · **Environment:** `SESSION_SECRET` = long random string.
 
-> Note: on free tiers the filesystem/SQLite is ephemeral — data resets on redeploy/restart.
-> Use a persistent disk or move to Postgres/Turso when you need durability.
+> Note: on the free plan the filesystem/SQLite is ephemeral — demo/seed data resets
+> on redeploy/restart, and the service sleeps when idle (first request after sleep
+> takes ~30s). Use a paid persistent disk or Postgres/Turso for durability later.
+
+## Connect the APK to the live backend
+The APK bundles the web UI, so the backend URL is baked in at build time
+(`VITE_API_BASE`, see `client/src/api.js`):
+
+1. After Render deploy, copy your URL, e.g. `https://maxpopchat.onrender.com`
+   (**no trailing slash**).
+2. On GitHub open the repo → **Settings → Secrets and variables → Actions →
+   Variables → New repository variable**: name `API_BASE`, value = your Render URL.
+3. Repo → **Actions → Build Android APK → Run workflow** (or just push — every push
+   rebuilds with the variable). You can also paste the URL into the
+   `api_base` input when running the workflow manually.
+4. Download the new **`maxpopchat-debug-apk`** artifact and install it — chats,
+   messages and socket live sync now talk to your Render server from the phone.
 
 ## Android APK (GitHub Actions)
 `.github/workflows/android-apk.yml` builds a debug APK automatically on every push
@@ -55,9 +70,6 @@ appId `com.maxpopchat.app`).
 2. Open the latest **Build Android APK** run → download the
    **`maxpopchat-debug-apk`** artifact.
 3. Unzip → install `app-debug.apk` on your phone (allow "install from unknown sources").
-
-The APK bundles the web UI (`client/dist`). For live messaging from the APK it must
-reach the deployed backend URL.
 
 ## End-to-end encryption (E2EE v1)
 Implemented with the Web Crypto API (`client/src/crypto.js`): each user has an

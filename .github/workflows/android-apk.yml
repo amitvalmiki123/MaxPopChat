@@ -27,6 +27,12 @@ jobs:
 
       - name: Install client dependencies & build web app
         working-directory: client
+        env:
+          # Empty = same-origin (web). Set repo variable API_BASE (Settings →
+          # Secrets and variables → Actions → Variables) to your Render URL,
+          # or pass it here via workflow_dispatch, so the APK talks to the
+          # live backend.
+          VITE_API_BASE: ${{ inputs.api_base || vars.API_BASE }}
         run: |
           npm install
           npm run build
