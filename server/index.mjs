@@ -18,7 +18,7 @@ const io = new Server(server, {
 });
 
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '12mb' }));
 app.use((req, _res, next) => {
   console.log(`[REQ] ${req.method} ${req.url}`);
   next();
@@ -117,6 +117,18 @@ app.patch('/api/users/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeUser(updated) });
 });
 
+// E2EE: clients publish their ECDH public key here. The matching private
+// key never leaves the user's device — the server only ever sees
+// ciphertext plus public keys.
+app.put('/api/users/me/public-key', requireAuth, (req, res) => {
+  const { publicKey } = req.body || {};
+  if (!publicKey || typeof publicKey !== 'string' || publicKey.length > 4000) {
+    return res.status(400).json({ error: 'publicKey required' });
+  }
+  db.prepare('UPDATE users SET public_key = ? WHERE id = ?').run(publicKey, req.user.id);
+  res.json({ ok: true });
+});
+
 app.get('/api/users', requireAuth, (req, res) => {
   const rows = db.prepare('SELECT * FROM users WHERE id != ? ORDER BY name ASC').all(req.user.id);
   res.json({ users: rows.map(sanitizeUser) });
@@ -172,9 +184,8 @@ function buildChatListForUser(userId) {
       members,
       last_message: lastMsg
         ? {
-            ...lastMsg,
-            media_urls: JSON.parse(lastMsg.media_urls || '[]'),
-            reactions: JSON.parse(lastMsg.reactions || '[]'),
+            ...normalizeMessageRow(lastMsg),
+            sender_name: lastMsg.sender_name,
           }
         : null,
       updated_at: lastMsg ? lastMsg.created_at : c.created_at,
@@ -240,6 +251,24 @@ app.post('/api/chats/:id/pin', requireAuth, (req, res) => {
   res.json({ pinned: Boolean(next) });
 });
 
+app.post('/api/chats/:id/mute', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  const row = db.prepare('SELECT muted FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, req.user.id);
+  if (!row) return res.status(404).json({ error: 'Chat not found' });
+  const next = row.muted ? 0 : 1;
+  db.prepare('UPDATE chat_members SET muted = ? WHERE chat_id = ? AND user_id = ?').run(next, chatId, req.user.id);
+  res.json({ muted: Boolean(next) });
+});
+
+app.post('/api/chats/:id/favorite', requireAuth, (req, res) => {
+  const chatId = Number(req.params.id);
+  const row = db.prepare('SELECT is_favorite FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, req.user.id);
+  if (!row) return res.status(404).json({ error: 'Chat not found' });
+  const next = row.is_favorite ? 0 : 1;
+  db.prepare('UPDATE chat_members SET is_favorite = ? WHERE chat_id = ? AND user_id = ?').run(next, chatId, req.user.id);
+  res.json({ is_favorite: Boolean(next) });
+});
+
 app.post('/api/chats/:id/read', requireAuth, (req, res) => {
   const chatId = Number(req.params.id);
   db.prepare('UPDATE chat_members SET unread_count = 0 WHERE chat_id = ? AND user_id = ?').run(chatId, req.user.id);
@@ -261,28 +290,95 @@ app.get('/api/chats/:id/messages', requireAuth, (req, res) => {
     )
     .all(chatId);
 
-  const messages = rows.map((m) => ({
-    ...m,
-    media_urls: JSON.parse(m.media_urls || '[]'),
-    reactions: JSON.parse(m.reactions || '[]'),
-  }));
+  const messages = rows.map((m) => normalizeMessageRow(m));
 
   res.json({ messages });
 });
 
+function isE2eeText(text) {
+  return typeof text === 'string' && text.includes('"MPC_E2EE_V1"');
+}
+
+function normalizeMessageRow(m) {
+  if (!m) return null;
+  return {
+    ...m,
+    media_urls: JSON.parse(m.media_urls || '[]'),
+    reactions: JSON.parse(m.reactions || '[]'),
+    deleted: Boolean(m.deleted),
+    forwarded: Boolean(m.forwarded),
+    duration: Number(m.duration) || 0,
+  };
+}
+
 app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   const chatId = Number(req.params.id);
-  const { text = '', media_urls = [] } = req.body || {};
+  const {
+    text = '',
+    media_urls = [],
+    type = 'text',
+    duration = 0,
+    reply_to_id = null,
+    forwarded = false,
+  } = req.body || {};
   const member = db.prepare('SELECT 1 FROM chat_members WHERE chat_id = ? AND user_id = ?').get(chatId, req.user.id);
   if (!member) return res.status(403).json({ error: 'Forbidden' });
-  if (!text.trim() && (!Array.isArray(media_urls) || media_urls.length === 0)) {
+  const cleanText = typeof text === 'string' ? text.trim() : '';
+  if (!cleanText && (!Array.isArray(media_urls) || media_urls.length === 0)) {
     return res.status(400).json({ error: 'Message cannot be empty' });
+  }
+
+  // Reply snapshot: for E2EE messages store only a generic label — the real
+  // quote is inside the encrypted payload and never reaches the server.
+  let replyToText = null;
+  let replyToSender = null;
+  if (reply_to_id) {
+    const orig = db
+      .prepare(
+        `SELECT m.*, u.name as sender_name FROM messages m
+         JOIN users u ON u.id = m.sender_id
+         WHERE m.id = ? AND m.chat_id = ?`
+      )
+      .get(Number(reply_to_id), chatId);
+    if (orig) {
+      replyToSender = orig.sender_name;
+      if (orig.deleted) {
+        replyToText = 'This message was deleted';
+      } else if (isE2eeText(cleanText) || isE2eeText(orig.text)) {
+        replyToText = '🔒 Encrypted reply';
+      } else if (orig.text) {
+        replyToText = orig.text.slice(0, 120);
+      } else if (orig.type === 'voice') {
+        replyToText = 'Voice message';
+      } else {
+        replyToText = 'Photo';
+      }
+    }
   }
 
   const now = Date.now();
   const info = db
-    .prepare('INSERT INTO messages (chat_id, sender_id, text, media_urls, reactions, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(chatId, req.user.id, text.trim(), JSON.stringify(media_urls), '[]', 'delivered', now);
+    .prepare(
+      `INSERT INTO messages
+       (chat_id, sender_id, text, media_urls, reactions, status, type, duration,
+        reply_to_id, reply_to_text, reply_to_sender, forwarded, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      chatId,
+      req.user.id,
+      cleanText,
+      JSON.stringify(Array.isArray(media_urls) ? media_urls : []),
+      '[]',
+      'delivered',
+      ['text', 'image', 'voice'].includes(type) ? type : 'text',
+      Number(duration) || 0,
+      reply_to_id ? Number(reply_to_id) : null,
+      replyToText,
+      replyToSender,
+      forwarded ? 1 : 0,
+      now
+    );
 
   // Increment unread for other members
   db.prepare('UPDATE chat_members SET unread_count = unread_count + 1 WHERE chat_id = ? AND user_id != ?').run(chatId, req.user.id);
@@ -293,16 +389,66 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
     sender_id: req.user.id,
     sender_name: req.user.name,
     sender_avatar: req.user.avatar,
-    text: text.trim(),
-    media_urls,
+    text: cleanText,
+    media_urls: Array.isArray(media_urls) ? media_urls : [],
     reactions: [],
     status: 'delivered',
+    type: ['text', 'image', 'voice'].includes(type) ? type : 'text',
+    duration: Number(duration) || 0,
+    reply_to_id: reply_to_id ? Number(reply_to_id) : null,
+    reply_to_text: replyToText,
+    reply_to_sender: replyToSender,
+    edited_at: null,
+    deleted: false,
+    forwarded: Boolean(forwarded),
     created_at: now,
   };
 
   io.to(`chat:${chatId}`).emit('message:new', msg);
   io.emit('chat:updated', { chat_id: chatId, last_message: msg });
   res.status(201).json({ message: msg });
+});
+
+// Edit own message (text is replaced wholesale — for E2EE this is a fresh
+// ciphertext blob produced on the sender's device)
+app.patch('/api/messages/:id', requireAuth, (req, res) => {
+  const msgId = Number(req.params.id);
+  const { text = '' } = req.body || {};
+  const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+  if (!row) return res.status(404).json({ error: 'Message not found' });
+  if (row.sender_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+  if (row.deleted) return res.status(400).json({ error: 'Message already deleted' });
+  const cleanText = typeof text === 'string' ? text.trim() : '';
+  if (!cleanText) return res.status(400).json({ error: 'Message cannot be empty' });
+
+  const now = Date.now();
+  db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(cleanText, now, msgId);
+  const updated = normalizeMessageRow(
+    db
+      .prepare(
+        `SELECT m.*, u.name as sender_name, u.avatar as sender_avatar
+         FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.id = ?`
+      )
+      .get(msgId)
+  );
+  io.to(`chat:${row.chat_id}`).emit('message:updated', updated);
+  io.emit('chat:updated', { chat_id: row.chat_id, last_message: updated });
+  res.json({ message: updated });
+});
+
+// Delete own message for everyone (soft delete: row stays so reply quotes
+// and ordering remain consistent, content is wiped)
+app.delete('/api/messages/:id', requireAuth, (req, res) => {
+  const msgId = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId);
+  if (!row) return res.status(404).json({ error: 'Message not found' });
+  if (row.sender_id !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+  db.prepare(
+    "UPDATE messages SET deleted = 1, text = '', media_urls = '[]', reactions = '[]', edited_at = NULL WHERE id = ?"
+  ).run(msgId);
+  io.to(`chat:${row.chat_id}`).emit('message:deleted', { id: msgId, chat_id: row.chat_id });
+  io.emit('chat:updated', { chat_id: row.chat_id });
+  res.json({ ok: true, id: msgId });
 });
 
 app.post('/api/messages/:id/react', requireAuth, (req, res) => {

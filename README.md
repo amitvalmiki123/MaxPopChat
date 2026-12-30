@@ -57,8 +57,18 @@ appId `com.maxpopchat.app`).
 3. Unzip → install `app-debug.apk` on your phone (allow "install from unknown sources").
 
 The APK bundles the web UI (`client/dist`). For live messaging from the APK it must
-reach the deployed backend URL — E2EE (encrypt on-device, server stores only ciphertext)
-is the planned next step so user data stays private end-to-end (WhatsApp/Signal model).
+reach the deployed backend URL.
+
+## End-to-end encryption (E2EE v1)
+Implemented with the Web Crypto API (`client/src/crypto.js`): each user has an
+ECDH P-256 identity keypair on their device; only the public key (JWK) is published
+(`PUT /api/users/me/public-key`). Every message payload (text, photo data URLs,
+voice notes, reply quote) is encrypted with a fresh AES-GCM key that is wrapped
+per chat member (ECDH + HKDF). The server stores only the ciphertext blob — it
+never sees plaintext or private keys. If any chat member has no public key yet
+(e.g. seeded demo contacts who never signed in), sending falls back to plaintext
+so the demo keeps working. Limitation (v1): a message decrypts only on a device
+holding the private key it was wrapped for.
 
 ## Privacy note
 User data (SQLite DB) is git-ignored (`server/*.sqlite`) and must never be committed.

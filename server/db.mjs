@@ -84,6 +84,23 @@ export function initDb() {
     );
   `);
 
+  // Additive migrations for existing databases (local / sandbox / Render)
+  const addColumnIfMissing = (table, column, definition) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+  addColumnIfMissing('users', 'public_key', 'TEXT');
+  addColumnIfMissing('messages', 'type', "TEXT DEFAULT 'text'");
+  addColumnIfMissing('messages', 'duration', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('messages', 'reply_to_id', 'INTEGER');
+  addColumnIfMissing('messages', 'reply_to_text', 'TEXT');
+  addColumnIfMissing('messages', 'reply_to_sender', 'TEXT');
+  addColumnIfMissing('messages', 'edited_at', 'INTEGER');
+  addColumnIfMissing('messages', 'deleted', 'INTEGER DEFAULT 0');
+  addColumnIfMissing('messages', 'forwarded', 'INTEGER DEFAULT 0');
+
   const existing = db.prepare('SELECT COUNT(*) as c FROM users').get();
   if (existing.c > 0) return;
 
