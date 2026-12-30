@@ -101,126 +101,67 @@ export function initDb() {
   addColumnIfMissing('messages', 'deleted', 'INTEGER DEFAULT 0');
   addColumnIfMissing('messages', 'forwarded', 'INTEGER DEFAULT 0');
 
+  cleanupSeededDemoContent();
+
   const existing = db.prepare('SELECT COUNT(*) as c FROM users').get();
   if (existing.c > 0) return;
 
   seedDb();
 }
 
+// One-time cleanup (v2 "real users"): removes the old seeded demo content
+// (fake contacts/chats/stories/calls from the original seed) from existing
+// databases, while preserving the demo account and every real registered
+// user with their chats. Runs once, guarded by the app_meta flag.
+function cleanupSeededDemoContent() {
+  db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
+  const done = db.prepare("SELECT value FROM app_meta WHERE key = 'real_users_v2'").get();
+  if (done) return;
+
+  const seededNames = ['kira', 'kaja', 'ayana', 'khadija', 'cansaas', 'zoya', 'akbar', 'khai', 'imran', 'stella'];
+  const seededIds = seededNames
+    .map((u) => db.prepare('SELECT id FROM users WHERE username = ?').get(u)?.id)
+    .filter((id) => typeof id === 'number');
+
+  if (seededIds.length) {
+    const ph = seededIds.map(() => '?').join(',');
+    const chatIds = db
+      .prepare(`SELECT DISTINCT chat_id FROM chat_members WHERE user_id IN (${ph})`)
+      .all(...seededIds)
+      .map((r) => r.chat_id);
+    if (chatIds.length) {
+      const cph = chatIds.map(() => '?').join(',');
+      db.prepare(`DELETE FROM messages WHERE chat_id IN (${cph})`).run(...chatIds);
+      db.prepare(`DELETE FROM chat_members WHERE chat_id IN (${cph})`).run(...chatIds);
+      db.prepare(`DELETE FROM chats WHERE id IN (${cph})`).run(...chatIds);
+    }
+    db.prepare(`DELETE FROM stories WHERE user_id IN (${ph})`).run(...seededIds);
+    db.prepare(`DELETE FROM calls WHERE user_id IN (${ph}) OR peer_id IN (${ph})`).run(...seededIds, ...seededIds);
+    db.prepare(`DELETE FROM messages WHERE sender_id IN (${ph})`).run(...seededIds);
+    db.prepare(`DELETE FROM chat_members WHERE user_id IN (${ph})`).run(...seededIds);
+    db.prepare(`DELETE FROM users WHERE id IN (${ph})`).run(...seededIds);
+  }
+
+  db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('real_users_v2', '1')").run();
+}
+
 function seedDb() {
+  // Real app: a fresh database contains ONLY the demo account.
+  // No fake contacts, chats, stories or calls — every other user,
+  // conversation and update is created by real people registering
+  // and using the app. The demo account is also (re)created lazily
+  // by POST /api/auth/demo if missing.
   const now = Date.now();
-  const min = 60 * 1000;
-  const hour = 60 * min;
-
-  const insertUser = db.prepare(
+  db.prepare(
     'INSERT INTO users (name, username, password_hash, avatar, bio, phone, status, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  );
-
-  const demoPass = hashPassword('demo123');
-
-  const users = [
-    ['You', 'you', demoPass, 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&h=160&fit=crop&crop=faces', 'Designing warm conversations ☕', '+1 415 555 0100', 'online', now],
-    ['Kira Lindegaard', 'kira', demoPass, 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=160&h=160&fit=crop&crop=faces', 'Product designer in Copenhagen', '+45 20 11 22 33', 'online', now],
-    ['Kaja Kumar', 'kaja', demoPass, 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=160&h=160&fit=crop&crop=faces', 'Photographer & coffee nerd', '+91 98765 43210', 'online', now],
-    ['Ayana Izquierdo', 'ayana', demoPass, 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=160&h=160&fit=crop&crop=faces', 'Living for sunsets & road trips', '+34 612 345 678', 'away', now - 15 * min],
-    ['Khadija Dubois', 'khadija', demoPass, 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=160&h=160&fit=crop&crop=faces', 'Architecture & warm tones', '+33 6 12 34 56 78', 'online', now],
-    ['Cansaas', 'cansaas', demoPass, 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?w=160&h=160&fit=crop', 'Modern SaaS & Mobile Design Studio', '+1 415 555 0199', 'offline', now - 2 * hour],
-    ['Zoya Ziegler', 'zoya', demoPass, 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=160&h=160&fit=crop&crop=faces', 'Music producer · Berlin', '+49 170 1234567', 'online', now],
-    ['Akbar Lazuardi', 'akbar', demoPass, 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=160&h=160&fit=crop&crop=faces', 'Bali road trips & surf', '+62 812 3456 7890', 'offline', now - 30 * min],
-    ['Khai Azzahra', 'khai', demoPass, 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=160&h=160&fit=crop&crop=faces', 'Explorer & foodie', '+62 813 9876 5432', 'online', now],
-    ['Imran Sheikh', 'imran', demoPass, 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=160&h=160&fit=crop&crop=faces', 'Frontend & motion', '+44 7700 900077', 'online', now],
-    ['Stella Novak', 'stella', demoPass, 'https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=160&h=160&fit=crop&crop=faces', 'Film photography & travel', '+420 601 234 567', 'away', now - 10 * min],
-  ];
-
-  const userIds = users.map((u) => Number(insertUser.run(...u).lastInsertRowid));
-  const [youId, kiraId, kajaId, ayanaId, khadijaId, cansaasId, zoyaId, akbarId, khaiId, imranId, stellaId] = userIds;
-
-  const insertChat = db.prepare('INSERT INTO chats (name, is_group, avatar, category) VALUES (?, ?, ?, ?)');
-  const insertMember = db.prepare('INSERT INTO chat_members (chat_id, user_id, pinned, unread_count, is_favorite) VALUES (?, ?, ?, ?, ?)');
-  const insertMsg = db.prepare('INSERT INTO messages (chat_id, sender_id, text, media_urls, reactions, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-
-  // 1. Visit Denpasar (Group, Pinned, Unread 4)
-  const denpasarId = Number(insertChat.run('Visit Denpasar', 1, 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=160&h=160&fit=crop', 'groups').lastInsertRowid);
-  for (const uid of [youId, akbarId, khaiId, kiraId, kajaId]) {
-    insertMember.run(denpasarId, uid, uid === youId ? 1 : 0, uid === youId ? 4 : 0, uid === youId ? 1 : 0);
-  }
-  insertMsg.run(denpasarId, youId, 'Do we need to prepare a van?', '[]', '[]', 'read', now - 35 * min);
-  insertMsg.run(denpasarId, kiraId, "Oh, I think that's a good idea", '[]', '[]', 'read', now - 32 * min);
-  insertMsg.run(denpasarId, kiraId, 'Now how we get that? 🤔', '[]', '[]', 'read', now - 31 * min);
-  insertMsg.run(denpasarId, akbarId, 'We can use my dad van', '[]', '[]', 'read', now - 28 * min);
-  insertMsg.run(
-    denpasarId,
-    akbarId,
+  ).run(
+    'You',
+    'you',
+    hashPassword('demo123'),
+    'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&h=160&fit=crop&crop=faces',
+    'Hey there! I am using MaxPopChat.',
     '',
-    JSON.stringify([
-      'https://images.unsplash.com/photo-1523987355523-c7b5b0dd90a7?w=500&h=500&fit=crop',
-      'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=500&h=500&fit=crop',
-      'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=500&h=500&fit=crop',
-      'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&h=500&fit=crop',
-      'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=500&h=500&fit=crop',
-    ]),
-    JSON.stringify([{ emoji: '🔥', count: 3 }, { emoji: '❤️', count: 2 }]),
-    'read',
-    now - 27 * min
+    'online',
+    now
   );
-  insertMsg.run(denpasarId, khaiId, "Oh that's nice Akbar", '[]', '[]', 'read', now - 25 * min);
-  insertMsg.run(denpasarId, khaiId, '@Rohmad would be the driver 😍', '[]', '[]', 'read', now - 24 * min);
-  insertMsg.run(denpasarId, khaiId, 'Are they still open at sunday?', '[]', '[]', 'read', now - 24 * min);
-
-  // 2. Kira Lindegaard
-  const kiraChatId = Number(insertChat.run(null, 0, null, 'favorites').lastInsertRowid);
-  insertMember.run(kiraChatId, youId, 0, 0, 1);
-  insertMember.run(kiraChatId, kiraId, 0, 0, 1);
-  insertMsg.run(kiraChatId, kiraId, 'Hey! Did you get a chance to review the warm palette?', '[]', '[]', 'read', now - 15 * min);
-  insertMsg.run(kiraChatId, youId, 'Got it, thanks Kira!!', '[]', '[]', 'read', now - 2 * min);
-
-  // 3. Kaja Kumar
-  const kajaChatId = Number(insertChat.run(null, 0, null, 'favorites').lastInsertRowid);
-  insertMember.run(kajaChatId, youId, 0, 0, 1);
-  insertMember.run(kajaChatId, kajaId, 0, 0, 1);
-  insertMsg.run(kajaChatId, kajaId, 'Sending the RAW files over in a bit.', '[]', '[]', 'read', now - 12 * min);
-  insertMsg.run(kajaChatId, youId, 'Thanks bro, see you later', '[]', '[]', 'read', now - 2 * min);
-
-  // 4. Ayana Izquierdo
-  const ayanaChatId = Number(insertChat.run(null, 0, null, 'all').lastInsertRowid);
-  insertMember.run(ayanaChatId, youId, 0, 0, 0);
-  insertMember.run(ayanaChatId, ayanaId, 0, 0, 0);
-  insertMsg.run(ayanaChatId, youId, 'We should totally rent scooters next weekend.', '[]', '[]', 'read', now - 10 * min);
-  insertMsg.run(ayanaChatId, ayanaId, 'Sure hahaha', '[]', '[]', 'read', now - 5 * min);
-
-  // 5. Khadija Dubois (Unread 2)
-  const khadijaChatId = Number(insertChat.run(null, 0, null, 'work').lastInsertRowid);
-  insertMember.run(khadijaChatId, youId, 0, 2, 0);
-  insertMember.run(khadijaChatId, khadijaId, 0, 0, 0);
-  insertMsg.run(khadijaChatId, youId, 'Should we move the kickoff call to 9pm?', '[]', '[]', 'read', now - 20 * min);
-  insertMsg.run(khadijaChatId, khadijaId, 'No, I think we can start at 8pm, wdyt?', '[]', '[]', 'read', now - 12 * min);
-
-  // 6. Cansaas (Work Group)
-  const cansaasChatId = Number(insertChat.run('Cansaas', 1, 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?w=160&h=160&fit=crop', 'work').lastInsertRowid);
-  for (const uid of [youId, kiraId, imranId, stellaId]) {
-    insertMember.run(cansaasChatId, uid, 0, 0, 0);
-  }
-  insertMsg.run(cansaasChatId, stellaId, 'Just pushed the new chat bubble tokens!', '[]', '[]', 'read', now - 40 * min);
-  insertMsg.run(cansaasChatId, youId, 'Looking good guys!!, btw anyone have different ideas for the empty state?', '[]', '[]', 'read', now - 18 * min);
-
-  // 7. Zoya Ziegler
-  const zoyaChatId = Number(insertChat.run(null, 0, null, 'communities').lastInsertRowid);
-  insertMember.run(zoyaChatId, youId, 0, 0, 0);
-  insertMember.run(zoyaChatId, zoyaId, 0, 0, 0);
-  insertMsg.run(zoyaChatId, zoyaId, 'Check out the new synth patch I recorded tonight 🎧', '[]', '[]', 'read', now - 20 * min);
-
-  // Stories
-  const insertStory = db.prepare('INSERT INTO stories (user_id, media_url, caption, count, seen, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-  insertStory.run(kajaId, 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=400&h=600&fit=crop', 'Golden hour in Kyoto', 3, 0, now - 1 * hour);
-  insertStory.run(imranId, 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=400&h=600&fit=crop', 'Weekend escape 🏕️', 5, 0, now - 2 * hour);
-  insertStory.run(stellaId, 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=400&h=600&fit=crop', 'Morning espresso ritual', 1, 0, now - 3 * hour);
-  insertStory.run(khadijaId, 'https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?w=400&h=600&fit=crop', 'City lights', 3, 1, now - 5 * hour);
-  insertStory.run(ayanaId, 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=400&h=600&fit=crop', 'Next stop: Bali', 2, 0, now - 6 * hour);
-
-  // Calls
-  const insertCall = db.prepare('INSERT INTO calls (user_id, peer_id, type, direction, duration, missed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  insertCall.run(youId, kiraId, 'video', 'incoming', '14:22', 0, now - 45 * min);
-  insertCall.run(youId, kajaId, 'voice', 'outgoing', '03:18', 0, now - 3 * hour);
-  insertCall.run(youId, khadijaId, 'voice', 'incoming', '00:00', 1, now - 6 * hour);
-  insertCall.run(youId, zoyaId, 'video', 'outgoing', '28:05', 0, now - 24 * hour);
 }

@@ -11,7 +11,7 @@ inspired by the Dribbble "Mobile Chat App" design — warm dark palette
 - Calls, Updates/Stories (viewer + post update), Profile & Settings
 - New Chat / Group modal
 
-Demo account: username `you` / password `demo123` (or use **Continue as Demo User**).
+The app starts empty: no fake contacts, chats, stories or calls. Create an account (or use **Continue as Demo User**, which only creates the shared `you` account — username `you` / password `demo123`). Chats begin when real people register and message each other.
 
 ## Run locally
 ```bash
@@ -43,7 +43,7 @@ Manual alternative (Web Service instead of Blueprint):
 **Build Command:** `npm install --prefix server && npm install --prefix client && npm run build --prefix client`
 **Start Command:** `npm start --prefix server` · **Environment:** `SESSION_SECRET` = long random string.
 
-> Note: on the free plan the filesystem/SQLite is ephemeral — demo/seed data resets
+> Note: on the free plan the filesystem/SQLite is ephemeral — user data resets
 > on redeploy/restart, and the service sleeps when idle (first request after sleep
 > takes ~30s). Use a paid persistent disk or Postgres/Turso for durability later.
 
@@ -78,8 +78,8 @@ ECDH P-256 identity keypair on their device; only the public key (JWK) is publis
 voice notes, reply quote) is encrypted with a fresh AES-GCM key that is wrapped
 per chat member (ECDH + HKDF). The server stores only the ciphertext blob — it
 never sees plaintext or private keys. If any chat member has no public key yet
-(e.g. seeded demo contacts who never signed in), sending falls back to plaintext
-so the demo keeps working. Limitation (v1): a message decrypts only on a device
+(e.g. a contact who has never signed in on a device with E2EE), sending falls back
+to plaintext so messaging keeps working. Limitation (v1): a message decrypts only on a device
 holding the private key it was wrapped for.
 
 ## Privacy note

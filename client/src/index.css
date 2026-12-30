@@ -33,55 +33,38 @@ body,
 }
 
 body {
-  background: radial-gradient(circle at 50% 0%, #f1e8e4 0%, #cbbcb6 55%, #9e8f8a 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #0c0706;
   overflow: hidden;
 }
 
-/* Outer phone frame for desktop preview */
+/* Real full-screen app shell (no fake device frame).
+   On desktop the app column is centered at a phone-like width;
+   on phones / inside the APK it fills the whole screen. */
 .app-stage {
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100dvh;
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 16px;
 }
 
 .phone-frame {
   position: relative;
-  width: 396px;
-  height: min(844px, calc(100vh - 32px));
-  border-radius: 46px;
+  width: 100%;
+  max-width: 460px;
+  height: 100dvh;
   background: #0c0706;
-  border: 9px solid #120d0c;
-  box-shadow:
-    0 30px 70px rgba(12, 7, 6, 0.45),
-    0 8px 24px rgba(12, 7, 6, 0.25),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-@media (max-width: 460px) {
-  .app-stage {
-    padding: 0;
-  }
-  .phone-frame {
-    width: 100vw;
-    height: 100vh;
-    border-radius: 0;
-    border: none;
-  }
 }
 
 /* Warm ambient gradient background inside the phone */
 .screen-bg {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -95,38 +78,6 @@ body {
     radial-gradient(95% 45% at 55% 48%, rgba(168, 120, 92, 0.55) 0%, rgba(78, 54, 45, 0.35) 38%, rgba(12, 7, 6, 0) 75%),
     radial-gradient(100% 30% at 50% 0%, #5c463e 0%, #2a1d19 60%, #160e0c 100%),
     linear-gradient(180deg, #3c2b24 0%, #1b1210 100%);
-}
-
-/* Status bar */
-.status-bar {
-  height: 44px;
-  padding: 12px 26px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-light);
-  position: relative;
-  z-index: 10;
-  flex-shrink: 0;
-}
-
-.dynamic-island {
-  position: absolute;
-  left: 50%;
-  top: 10px;
-  transform: translateX(-50%);
-  width: 112px;
-  height: 29px;
-  border-radius: 20px;
-  background: #000;
-}
-
-.status-icons {
-  display: flex;
-  align-items: center;
-  gap: 5px;
 }
 
 /* Scrollbar hiding */
@@ -533,18 +484,6 @@ body {
   transform: scale(0.94);
 }
 
-.home-indicator {
-  position: absolute;
-  bottom: 7px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 120px;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.85);
-  z-index: 30;
-  pointer-events: none;
-}
 
 /* Conversation Screen */
 .chat-header {

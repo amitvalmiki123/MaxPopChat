@@ -69,8 +69,25 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.post('/api/auth/demo', (_req, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE username = ?').get('you');
-  if (!user) return res.status(404).json({ error: 'Demo user not found' });
+  // Get-or-create the shared demo account (real app: starts with an
+  // empty inbox like every other user; only the account is seeded).
+  let user = db.prepare('SELECT * FROM users WHERE username = ?').get('you');
+  if (!user) {
+    const info = db
+      .prepare(
+        'INSERT INTO users (name, username, password_hash, avatar, bio, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        'You',
+        'you',
+        hashPassword('demo123'),
+        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&h=160&fit=crop&crop=faces',
+        'Hey there! I am using MaxPopChat.',
+        '',
+        'online'
+      );
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
   const token = createToken(user.id);
   res.json({ token, user: sanitizeUser(user) });
 });
@@ -92,11 +109,7 @@ app.post('/api/auth/register', (req, res) => {
     .run(name.trim(), cleanUser, hash, avatar, 'online');
   const userId = Number(info.lastInsertRowid);
 
-  // Add new user to Visit Denpasar group so they immediately see a lively chat
-  const denpasar = db.prepare('SELECT id FROM chats WHERE name = ?').get('Visit Denpasar');
-  if (denpasar) {
-    db.prepare('INSERT OR IGNORE INTO chat_members (chat_id, user_id, pinned, unread_count) VALUES (?, ?, 1, 1)').run(denpasar.id, userId);
-  }
+  // Real app: new users start with an empty inbox — no fake chats.
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   const token = createToken(userId);

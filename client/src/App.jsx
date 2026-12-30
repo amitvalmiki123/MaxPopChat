@@ -31,9 +31,6 @@ import {
   BellOff,
   User,
   Video,
-  Wifi,
-  Signal,
-  BatteryFull,
   X,
 } from 'lucide-react';
 import { api, API_BASE, formatClock, formatRelativeTime, getToken, setToken } from './api.js';
@@ -48,20 +45,6 @@ const FILTERS = [
 ];
 
 const QUICK_EMOJIS = ['🔥', '❤️', '😂', '👍', '😍'];
-
-function StatusBar() {
-  return (
-    <div className="status-bar">
-      <span>9:41</span>
-      <div className="dynamic-island" />
-      <div className="status-icons">
-        <Signal size={13} strokeWidth={2.4} />
-        <Wifi size={13} strokeWidth={2.4} />
-        <BatteryFull size={15} strokeWidth={2.2} />
-      </div>
-    </div>
-  );
-}
 
 const EMOJI_PICKER = [
   '😀', '😂', '😍', '🥰', '😘', '😎', '🤩', '😢',
@@ -256,6 +239,26 @@ export default function App() {
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
   const typingTimerRef = useRef(null);
+  const identityRef = useRef(null);
+  const activeChatIdRef = useRef(null);
+  const usersRef = useRef([]);
+  const chatsRef = useRef([]);
+  const fileInputRef = useRef(null);
+  const storyFileRef = useRef(null);
+  const avatarFileRef = useRef(null);
+  const composerInputRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const recChunksRef = useRef([]);
+  const recSecondsRef = useRef(0);
+  const recTimerRef = useRef(null);
+  const recSendRef = useRef(false);
+  const recChatRef = useRef(null);
+  const audioCtxRef = useRef(null);
+
+  useEffect(() => { activeChatIdRef.current = activeChatId; }, [activeChatId]);
+  useEffect(() => { usersRef.current = users; }, [users]);
+  useEffect(() => { chatsRef.current = chats; }, [chats]);
 
   const activeChat = useMemo(
     () => chats.find((c) => c.id === activeChatId) || null,
@@ -1000,7 +1003,6 @@ export default function App() {
       <div className="app-stage">
         <div className="phone-frame">
           <div className="screen-bg">
-            <StatusBar />
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '0 26px 40px' }}>
               <div style={{ marginBottom: 28 }}>
                 <div
@@ -1082,7 +1084,6 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <div className="home-indicator" />
           </div>
         </div>
       </div>
@@ -1095,7 +1096,6 @@ export default function App() {
         {/* Conversation View */}
         {activeChat ? (
           <div className="screen-bg chat-theme">
-            <StatusBar />
             <div className="chat-header">
               <button
                 className="back-btn"
@@ -1457,12 +1457,10 @@ export default function App() {
                 </>
               )}
             </div>
-            <div className="home-indicator" />
           </div>
         ) : (
           /* Main Tabbed Views */
           <div className="screen-bg">
-            <StatusBar />
 
             {/* CHATS TAB */}
             {tab === 'chats' && (
@@ -1612,8 +1610,10 @@ export default function App() {
                     );
                   })}
                   {filteredChats.length === 0 && (
-                    <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginTop: 40 }}>
-                      No conversations match this filter.
+                    <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginTop: 40, padding: '0 24px', lineHeight: 1.6 }}>
+                      {chats.length === 0
+                        ? 'No chats yet. Tap + below to start your first conversation.'
+                        : 'No conversations match this filter.'}
                     </p>
                   )}
                 </div>
@@ -1630,6 +1630,11 @@ export default function App() {
                   </button>
                 </div>
                 <div className="section-scroll no-scrollbar">
+                  {calls.length === 0 && (
+                    <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginTop: 24 }}>
+                      No calls yet.
+                    </p>
+                  )}
                   {calls.map((c) => (
                     <div key={c.id} className="chat-row" style={{ padding: '10px 4px' }}>
                       <img src={c.peer_avatar} alt={c.peer_name} className="avatar-img" />
@@ -1672,6 +1677,11 @@ export default function App() {
                   </button>
                 </div>
                 <div className="section-scroll no-scrollbar">
+                  {stories.length === 0 && (
+                    <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginTop: 24 }}>
+                      No updates yet. Tap + to post the first one.
+                    </p>
+                  )}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                     {stories.map((st) => (
                       <div
@@ -1818,7 +1828,6 @@ export default function App() {
                 <Plus size={24} />
               </button>
             </div>
-            <div className="home-indicator" />
           </div>
         )}
 
@@ -1849,6 +1858,12 @@ export default function App() {
                 </button>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>Contacts</div>
+              {users.length === 0 && (
+                <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.6 }}>
+                  No contacts yet. Ask a friend to install MaxPopChat and create an
+                  account — they'll appear here and you can chat instantly.
+                </p>
+              )}
               {users.map((u) => (
                 <button key={u.id} className="chat-row" onClick={() => handleStartChat(u.id)}>
                   <img src={u.avatar} alt={u.name} className="avatar-img" style={{ width: 40, height: 40 }} />
